@@ -124,7 +124,9 @@ export function FileBrowser({ fileRoot, currentPath }: { fileRoot?: string, curr
   }, [currentPath])
 
   useEffect(() => {
-    refreshFiles()
+    queueMicrotask(() => {
+      void refreshFiles()
+    })
   }, [refreshFiles])
 
   const handleAddFiles = useCallback((files: File[]) => {

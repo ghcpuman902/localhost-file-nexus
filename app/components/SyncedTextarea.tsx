@@ -24,13 +24,14 @@ export function SyncedTextarea() {
 
   // On mount, load persisted content from localStorage if it exists.
   useEffect(() => {
-    const storedContent = localStorage.getItem("syncedContent")
-    if (storedContent) {
-      setSyncedContent(storedContent)
-      setInitialContent(false)
-    }
-    // Mark that localStorage has been loaded.
-    setLocalStorageLoaded(true)
+    queueMicrotask(() => {
+      const storedContent = localStorage.getItem("syncedContent")
+      if (storedContent) {
+        setSyncedContent(storedContent)
+        setInitialContent(false)
+      }
+      setLocalStorageLoaded(true)
+    })
   }, [])
 
   // Helper to update both state and localStorage.

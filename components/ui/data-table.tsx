@@ -22,6 +22,8 @@ interface DataTableProps<TData, TValue> {
 export function DataTable<TData, TValue>({ columns, data }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([])
 
+  // TanStack Table returns unstable function references; React Compiler skips memoization.
+  // eslint-disable-next-line react-hooks/incompatible-library -- useReactTable is the supported API
   const table = useReactTable({
     data,
     columns,

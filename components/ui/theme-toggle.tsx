@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useSyncExternalStore } from 'react'
 import { useTheme } from 'next-themes'
 import { Moon, Sun, Laptop } from 'lucide-react'
 
@@ -10,15 +10,16 @@ const themes = [
   { name: 'dark', icon: Moon },
 ]
 
+const emptySubscribe = () => () => {}
+
+const useIsClient = () =>
+  useSyncExternalStore(emptySubscribe, () => true, () => false)
+
 export function ThemeToggle() {
-  const [mounted, setMounted] = useState(false)
+  const isClient = useIsClient()
   const { theme, setTheme } = useTheme()
 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-
-  if (!mounted) {
+  if (!isClient) {
     return null
   }
 
