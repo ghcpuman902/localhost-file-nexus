@@ -1,16 +1,17 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { useDropzone } from "react-dropzone";
-import { Upload, Folder, FileIcon, Image as LucideImage, ExternalLink, Download, ChevronRight } from "lucide-react";
+import { Upload, Folder, FileIcon, Image as LucideImage, ExternalLink, Download, ChevronRight, X } from "lucide-react";
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
-import { isImageFile, splitFilename, shouldShowFile, formatFileSize } from "@/lib/file-utils";
+import { isImageFile, isSvgFile, splitFilename, shouldShowFile, formatFileSize } from "@/lib/file-utils";
 import { cn } from "@/lib/utils";
 
 type UnifiedStatus = 'server' | 'idle' | 'uploading' | 'success' | 'error'
@@ -29,6 +30,24 @@ interface UnifiedItem {
 }
 
 const generateItemKey = (name: string, size: number) => `${name}:${size}`
+
+/** Ref-counted: while any preview modal is mounted, <main> stays inert; delayed unlock absorbs iOS ghost taps. */
+let mainInertModalDepth = 0
+
+const setMainInertFromPreviewModal = (mounted: boolean) => {
+  const main = document.querySelector("main")
+  if (!main) return
+  if (mounted) {
+    mainInertModalDepth++
+    if (mainInertModalDepth === 1) main.setAttribute("inert", "")
+    return
+  }
+  mainInertModalDepth--
+  if (mainInertModalDepth < 0) mainInertModalDepth = 0
+  window.setTimeout(() => {
+    if (mainInertModalDepth === 0) main.removeAttribute("inert")
+  }, 450)
+}
 
 const Breadcrumb = ({ fileRoot, currentPath }: { fileRoot?: string, currentPath?: string }) => {
   const pathSegments = currentPath ? currentPath.split('/') : []
@@ -66,14 +85,145 @@ const Breadcrumb = ({ fileRoot, currentPath }: { fileRoot?: string, currentPath?
   )
 }
 
+const ImageTouchPreviewModal = ({
+  item,
+  onClose,
+}: {
+  item: UnifiedItem
+  onClose: () => void
+}) => {
+  const fileUrl = item.url || `/uploads/${item.name}`
+
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
+  useEffect(() => {
+    setMainInertFromPreviewModal(true)
+    return () => setMainInertFromPreviewModal(false)
+  }, [])
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose()
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [onClose])
+
+  const handleBackdropClick = () => {
+    onClose()
+  }
+
+  const handleImageAreaClick = (e: React.MouseEvent) => {
+    e.stopPropagation()
+  }
+
+  const handleCloseClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    onClose()
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[9999] isolate flex touch-manipulation flex-col bg-neutral-400/10 backdrop-blur-md"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Preview ${item.name}`}
+    >
+      <div
+        className="relative z-20 flex shrink-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-foreground shadow-sm backdrop-blur-sm"
+        onPointerDown={(e) => {
+          e.stopPropagation()
+        }}
+      >
+        <p className="min-w-0 truncate text-base font-medium md:text-sm">{item.name}</p>
+        <div className="flex shrink-0 items-center gap-2">
+          <a
+            href={fileUrl}
+            download={item.name}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-base font-medium text-primary-foreground transition-colors hover:bg-primary/90 touch-manipulation md:text-sm"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+            }}
+          >
+            <Download className="h-4 w-4 shrink-0" aria-hidden />
+            Download
+          </a>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+            }}
+            onClick={handleCloseClick}
+            className="inline-flex size-11 items-center justify-center rounded-md border border-border bg-muted text-foreground transition-colors hover:bg-muted/80 touch-manipulation md:size-10"
+            aria-label="Close preview"
+          >
+            <X className="h-5 w-5 shrink-0" aria-hidden />
+          </button>
+        </div>
+      </div>
+      <div
+        className="flex min-h-0 flex-1 cursor-default items-center justify-center p-4"
+        onClick={handleBackdropClick}
+      >
+        <div
+          className="max-h-[min(85dvh,calc(100dvh-6rem))] max-w-full touch-manipulation"
+          onClick={handleImageAreaClick}
+        >
+          {isSvgFile(item.name) ? (
+            // eslint-disable-next-line @next/next/no-img-element -- Next/Image skips or mishandles local SVGs
+            <img
+              src={fileUrl}
+              alt={item.name}
+              className="max-h-[min(85dvh,calc(100dvh-6rem))] w-auto max-w-full object-contain"
+              decoding="async"
+            />
+          ) : (
+            <Image
+              src={fileUrl}
+              alt={item.name}
+              width={1600}
+              height={1200}
+              className="max-h-[min(85dvh,calc(100dvh-6rem))] w-auto max-w-full object-contain"
+              sizes="100vw"
+              priority
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function FileBrowser({ fileRoot, currentPath }: { fileRoot?: string, currentPath?: string }) {
   const [itemsByKey, setItemsByKey] = useState<Map<string, UnifiedItem>>(new Map())
   const [error, setError] = useState<Error | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isUploading, setIsUploading] = useState(false)
   const [selectedItem, setSelectedItem] = useState<UnifiedItem | null>(null)
+  const [touchPreviewItem, setTouchPreviewItem] = useState<UnifiedItem | null>(null)
+  const [isCoarsePointer, setIsCoarsePointer] = useState(false)
+  const [portalMounted, setPortalMounted] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setPortalMounted(true)
+  }, [])
+
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse)")
+    const apply = () => setIsCoarsePointer(mq.matches)
+    apply()
+    mq.addEventListener("change", apply)
+    return () => mq.removeEventListener("change", apply)
+  }, [])
 
 
   const markItem = useCallback((key: string, updates: Partial<UnifiedItem>) => {
@@ -358,6 +508,8 @@ export function FileBrowser({ fileRoot, currentPath }: { fileRoot?: string, curr
                 <UnifiedFileItem
                   key={item.key}
                   item={item}
+                  isCoarsePointer={isCoarsePointer}
+                  onImageTouchPreview={setTouchPreviewItem}
                   onOpen={() => {
                     if (item.status === 'server') setSelectedItem(item)
                   }}
@@ -375,21 +527,84 @@ export function FileBrowser({ fileRoot, currentPath }: { fileRoot?: string, curr
       )}
 
       <Breadcrumb fileRoot={fileRoot} currentPath={currentPath} />
+
+      {portalMounted && touchPreviewItem
+        ? createPortal(
+            <ImageTouchPreviewModal
+              item={touchPreviewItem}
+              onClose={() => setTouchPreviewItem(null)}
+            />,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
 
-const UnifiedFileItem = ({ item, onOpen }: { item: UnifiedItem, onOpen: () => void }) => {
+const UnifiedFileItem = ({
+  item,
+  onOpen,
+  isCoarsePointer,
+  onImageTouchPreview,
+}: {
+  item: UnifiedItem
+  onOpen: () => void
+  isCoarsePointer: boolean
+  onImageTouchPreview: (item: UnifiedItem) => void
+}) => {
   const isPending = item.status !== 'server'
-  const className = `w-full flex items-center p-4 transition-colors gap-4 text-left border-b border-border/50 last:border-b-0 ${isPending ? 'opacity-60' : 'hover:bg-muted/50'}`
+  const isImage = isImageFile(item.name)
+  const useTouchImagePreview = isImage && isCoarsePointer && !isPending
+
+  const className = `w-full flex items-center p-4 transition-colors gap-4 text-left border-b border-border/50 last:border-b-0 ${isPending ? 'opacity-60' : 'hover:bg-muted/50 active:bg-muted/50'}`
+
+  const handleClick = () => {
+    if (isPending) return
+    if (useTouchImagePreview) {
+      onImageTouchPreview(item)
+      return
+    }
+    onOpen()
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (isPending) return
+    if (e.key !== "Enter" && e.key !== " ") return
+    if (useTouchImagePreview) {
+      onImageTouchPreview(item)
+      return
+    }
+    onOpen()
+  }
+
+  const nameBlock = (
+    <div className="flex min-w-0 flex-1 items-center">
+      {(() => {
+        const { name, ext } = splitFilename(item.name)
+        return (
+          <>
+            <span className="truncate">{name}</span>
+            <span className="text-muted-foreground">.{ext}</span>
+          </>
+        )
+      })()}
+    </div>
+  )
 
   return (
     <button
-      onClick={() => { if (!isPending) onOpen() }}
-      className={cn(className, isPending && 'loading-text')}
+      type="button"
+      onClick={handleClick}
+      className={cn(className, isPending && "loading-text")}
       tabIndex={0}
-      aria-label={isPending ? `${item.name} pending` : `Open ${item.name}`}
-      onKeyDown={(e) => { if (!isPending && (e.key === 'Enter' || e.key === ' ')) onOpen() }}
+      aria-label={
+        isPending
+          ? `${item.name} pending`
+          : useTouchImagePreview
+            ? `Preview ${item.name}`
+            : `Open ${item.name}`
+      }
+      onKeyDown={handleKeyDown}
     >
       <span className="text-muted-foreground">
         {isImageFile(item.name) ? (
@@ -398,21 +613,9 @@ const UnifiedFileItem = ({ item, onOpen }: { item: UnifiedItem, onOpen: () => vo
           <FileIcon className="w-4 h-4" />
         )}
       </span>
-      {isImageFile(item.name) ? (
+      {isImage && !useTouchImagePreview ? (
         <HoverCard>
-          <HoverCardTrigger asChild>
-            <div className="flex-1 flex items-center min-w-0">
-              {(() => {
-                const { name, ext } = splitFilename(item.name)
-                return (
-                  <>
-                    <span className="truncate">{name}</span>
-                    <span className="text-muted-foreground">.{ext}</span>
-                  </>
-                )
-              })()}
-            </div>
-          </HoverCardTrigger>
+          <HoverCardTrigger asChild>{nameBlock}</HoverCardTrigger>
           <HoverCardContent className="w-80">
             {item.url && (
               <Image
@@ -420,23 +623,13 @@ const UnifiedFileItem = ({ item, onOpen }: { item: UnifiedItem, onOpen: () => vo
                 alt={item.name}
                 width={320}
                 height={240}
-                className="rounded-md max-h-48 object-contain mx-auto"
+                className="mx-auto max-h-48 rounded-md object-contain"
               />
             )}
           </HoverCardContent>
         </HoverCard>
       ) : (
-        <div className="flex-1 flex items-center min-w-0">
-          {(() => {
-            const { name, ext } = splitFilename(item.name)
-            return (
-              <>
-                <span className="truncate">{name}</span>
-                <span className="text-muted-foreground">.{ext}</span>
-              </>
-            )
-          })()}
-        </div>
+        nameBlock
       )}
 
       <div className="flex items-center gap-3">

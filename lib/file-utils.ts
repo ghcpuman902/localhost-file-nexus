@@ -22,10 +22,14 @@ export const formatFileSize = (bytes: number): string => {
   return `${size.toFixed(decimalPlaces)} ${units[unitIndex]}`;
 };
 
+export const isSvgFile = (filename: string) =>
+  filename.toLowerCase().endsWith(".svg")
+
 export const isImageFile = (filename: string) => {
-  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', 'svg'];
-  return imageExtensions.some(ext => filename.toLowerCase().endsWith(ext));
-};
+  const lower = filename.toLowerCase()
+  const imageExtensions = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"]
+  return imageExtensions.some((ext) => lower.endsWith(ext))
+}
 
 export const splitFilename = (filename: string) => {
   const parts = filename.split(".");

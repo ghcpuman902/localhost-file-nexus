@@ -211,12 +211,12 @@ export function SyncedTextarea() {
   }
 
   return (
-    <div className="relative w-full h-full">
+    <div className="relative min-h-[50svh] h-full w-full">
       {/* Fixed-size textarea container */}
       <textarea
         value={syncedContent}
         onChange={(e) => handleSync(e.target.value)}
-        className="w-full h-[calc(100%)] resize-none rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        className="h-full min-h-[50svh] w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
         placeholder="Paste terminal outputs, commands, or any text here to sync across devices..."
       />
       
